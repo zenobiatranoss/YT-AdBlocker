@@ -1,127 +1,70 @@
-import { createYouTubeSession } from "./youtube"
-import { injectPageInterceptor } from "./injection"
-import { requestData } from "../messaging/client"
-import type { ProtectionSettings } from "../shared/types"
+import { requestData, sendMessage } from "../messaging/client"
+import type { ExtensionMessage, ProtectionSettings } from "../shared/types"
+import { createAdSkipper } from "../youtube/ads/ad-skipper"
+import { dismissEnforcement } from "../youtube/ads/enforcement"
 
-const session = createYouTubeSession()
 let enabled = false
+let enforcementTimer: number | null = null
 
-async function loadSettings(): Promise<void> {
+function send(message: ExtensionMessage): void {
+  void sendMessage(message).catch(() => {})
+}
+
+const skipper = createAdSkipper({
+  onAdStart: () => send({ type: "ad-displayed", details: "dom" }),
+  onAdSkipped: () => send({ type: "interruption-prevented" })
+})
+
+// The page world script and the stylesheet read these flags synchronously.
+function publishState(): void {
   try {
-    const settings = await requestData<ProtectionSettings>({
-      type: "get-settings"
-    })
-
-    enabled = settings.enabled
-
-    if (enabled) {
-      session.start()
-    } else {
-      session.stop()
-    }
+    window.localStorage.setItem("yt-adblocker-off", enabled ? "0" : "1")
   } catch {
-    enabled = true
-    session.start()
+    // storage can be blocked by the user
+  }
+
+  document.documentElement.toggleAttribute("data-yt-adblocker-off", !enabled)
+}
+
+function apply(next: boolean): void {
+  enabled = next
+  publishState()
+
+  if (enabled) {
+    skipper.start()
+    enforcementTimer ??= window.setInterval(() => dismissEnforcement(), 1000)
+    return
+  }
+
+  skipper.stop()
+
+  if (enforcementTimer !== null) {
+    window.clearInterval(enforcementTimer)
+    enforcementTimer = null
   }
 }
 
-if (
-  window.location.hostname === "www.youtube.com" ||
-  window.location.hostname === "youtube.com" ||
-  window.location.hostname.endsWith(".youtube.com")
-) {
-  injectPageInterceptor()
-  void loadSettings()
+window.addEventListener("yt-adblocker-player-response", event => {
+  if (!enabled) return
 
-  window.addEventListener(
-    "yt-adblocker-player-response",
-    event => {
-      if (!enabled) return
+  const detail = (event as CustomEvent).detail
 
-      const detail =
-        event instanceof CustomEvent &&
-        event.detail &&
-        typeof event.detail === "object"
-          ? event.detail as Record<string, unknown>
-          : {}
+  send({
+    type: "player-response-intercepted",
+    removed: 1,
+    details: String(detail?.source ?? "unknown")
+  })
+})
 
-      const removed =
-        typeof detail.removed === "number"
-          ? detail.removed
-          : 0
-
-      const source =
-        typeof detail.source === "string"
-          ? detail.source
-          : "unknown"
-
-      void requestData({
-        type: "player-response-intercepted",
-        removed,
-        details: source
-      })
-    }
-  )
-
-  window.addEventListener(
-    "yt-adblocker-playback-recovery",
-    event => {
-      if (!enabled) return
-
-      void requestData({
-        type: "playback-recovery"
-      }).catch(() => {})
-    }
-  )
-
-  window.addEventListener(
-    "yt-adblocker-ad-displayed",
-    event => {
-      if (!enabled) return
-
-      const detail =
-        event instanceof CustomEvent &&
-        event.detail &&
-        typeof event.detail === "object"
-          ? event.detail as Record<string, unknown>
-          : {}
-
-      const source =
-        typeof detail.source === "string"
-          ? detail.source
-          : "unknown"
-
-      void requestData({
-        type: "ad-displayed",
-        details: source
-      }).catch(() => {})
-    }
-  )
-
-}
-
-chrome.runtime.onMessage.addListener(
-  message => {
-    if (
-      !message ||
-      typeof message !== "object" ||
-      !("type" in message)
-    ) {
-      return
-    }
-
-    if (
-      message.type === "protection-state-changed" &&
-      "enabled" in message &&
-      typeof message.enabled === "boolean"
-    ) {
-      enabled = message.enabled
-
-      if (enabled) {
-        session.start()
-      } else {
-        session.stop()
-      }
-    }
+chrome.runtime.onMessage.addListener(message => {
+  if (
+    message?.type === "protection-state-changed" &&
+    typeof message.enabled === "boolean"
+  ) {
+    apply(message.enabled)
   }
-)
+})
+
+void requestData<ProtectionSettings>({ type: "get-settings" })
+  .then(settings => apply(settings.enabled))
+  .catch(() => apply(true))

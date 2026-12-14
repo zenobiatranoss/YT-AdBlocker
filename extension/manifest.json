@@ -1,36 +1,35 @@
 {
   "manifest_version": 3,
   "name": "YT-AdBlocker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A dedicated YouTube ad blocking and playback protection extension.",
   "permissions": [
     "storage",
     "webRequest",
     "webRequestBlocking",
-    "tabs",
-    "nativeMessaging"
+    "tabs"
   ],
   "host_permissions": [
-    "*://www.youtube.com/*",
     "*://youtube.com/*",
     "*://*.youtube.com/*",
+    "*://googlevideo.com/*",
+    "*://*.googlevideo.com/*",
     "*://doubleclick.net/*",
     "*://*.doubleclick.net/*",
-    "*://googleadservices.com/*",
-    "*://*.googleadservices.com/*",
     "*://googlesyndication.com/*",
     "*://*.googlesyndication.com/*",
-    "*://google-analytics.com/*",
-    "*://*.google-analytics.com/*",
+    "*://googleadservices.com/*",
+    "*://*.googleadservices.com/*",
     "*://adservice.google.com/*",
     "*://*.adservice.google.com/*",
-    "*://pagead.googlesyndication.com/*",
-    "*://pagead2.googlesyndication.com/*",
-    "*://ad.doubleclick.net/*",
-    "*://securepubads.g.doubleclick.net/*",
-    "*://pubads.g.doubleclick.net/*",
     "*://imasdk.googleapis.com/*",
-    "*://*/*"
+    "*://*.imasdk.googleapis.com/*",
+    "*://googletagservices.com/*",
+    "*://*.googletagservices.com/*",
+    "*://googletagmanager.com/*",
+    "*://*.googletagmanager.com/*",
+    "*://2mdn.net/*",
+    "*://*.2mdn.net/*"
   ],
   "background": {
     "scripts": [
@@ -41,33 +40,39 @@
     "default_title": "YT-AdBlocker",
     "default_popup": "popup/index.html"
   },
-  "web_accessible_resources": [
-    {
-      "resources": [
-        "page-interceptor.js"
-      ],
-      "matches": [
-        "*://www.youtube.com/*",
-        "*://youtube.com/*"
-      ]
-    }
-  ],
   "content_scripts": [
     {
       "matches": [
-        "*://www.youtube.com/*",
-        "*://youtube.com/*"
+        "*://youtube.com/*",
+        "*://*.youtube.com/*"
+      ],
+      "js": [
+        "page-interceptor.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://youtube.com/*",
+        "*://*.youtube.com/*"
       ],
       "js": [
         "content.js"
+      ],
+      "css": [
+        "youtube.css"
       ],
       "run_at": "document_start"
     }
   ],
   "browser_specific_settings": {
     "gecko": {
-      "id": "yt-adblocker@local",
-      "strict_min_version": "128.0"
+      "id": "yt-adblocker@zenobiatranoss.github.io",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
     }
   },
   "icons": {

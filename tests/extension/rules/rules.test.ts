@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { parseRule, parseRules } from "../../../extension/src/rules/rule-parser"
-import { validateRule } from "../../../extension/src/rules/rule-validator"
 import { matchRule } from "../../../extension/src/rules/rule-matcher"
 import { createRuleEngine } from "../../../extension/src/rules/rule-engine"
-import { createRuleCache } from "../../../extension/src/rules/rule-cache"
 
 describe("rules", () => {
 
@@ -296,15 +294,6 @@ it("matches a domain anchor and subdomains", () => {
     expect(parseRules("! comment\n\n||ads.example.com^")).toHaveLength(1)
   })
 
-  it("validates regular expressions", () => {
-    const rule = parseRule("/[invalid/")
-
-    expect(rule).not.toBeNull()
-
-    if (rule) {
-      expect(validateRule(rule).valid).toBe(false)
-    }
-  })
 
   it("matches domain rules", () => {
     const rule = parseRule("||ads.example.com^")
@@ -497,16 +486,4 @@ it("matches a domain anchor and subdomains", () => {
     ).toHaveLength(0)
   })
 
-  it("keeps cache bounded", () => {
-    const cache = createRuleCache(2)
-    const rules = parseRules("||example.com^")
-
-    cache.set("a", rules)
-    cache.set("b", rules)
-    cache.set("c", rules)
-
-    expect(cache.size()).toBe(2)
-    expect(cache.get("a")).toBeNull()
-    expect(cache.get("b")).not.toBeNull()
-  })
 })

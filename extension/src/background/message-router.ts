@@ -1,11 +1,11 @@
 import type { ExtensionMessage } from "../shared/types"
 import {
-  recordDetection as recordLocalDetection,
+  recordDetection,
   recordAdRequestBlocked,
   recordPlayerResponseIntercepted,
   recordAdDisplayed,
-  recordInterruptionPrevented as recordLocalInterruption,
-  recordPlaybackRecovery as recordLocalRecovery,
+  recordInterruptionPrevented,
+  recordPlaybackRecovery,
   getStatistics
 } from "../storage/statistics"
 import {
@@ -21,14 +21,6 @@ import {
   startRequestFiltering,
   stopRequestFiltering
 } from "./request-manager"
-import {
-  recordDetection,
-  recordInterruptionPrevented,
-  recordPlaybackRecovery,
-  getEngineStatus,
-  getEngineStats
-} from "./native-bridge"
-
 export async function handleMessage(
   message: ExtensionMessage
 ): Promise<MessageResponse> {
@@ -48,7 +40,7 @@ export async function handleMessage(
         })
 
         if (settings.enabled) {
-          await startRequestFiltering()
+          startRequestFiltering()
         } else {
           stopRequestFiltering()
         }
@@ -91,23 +83,8 @@ export async function handleMessage(
         return success(statistics.recentBlockedRequests)
       }
 
-      case "get-engine-status":
-        return success({
-          status: getEngineStatus()
-        })
-
-      case "get-engine-stats":
-        return success(await getEngineStats())
-
       case "detection":
-        await recordLocalDetection(message.result.detectedAt)
-
-        void recordDetection({
-          detectedAt: message.result.detectedAt,
-          confidence: message.result.confidence,
-          source: message.result.source
-        })
-
+        await recordDetection(message.result.detectedAt)
         return success()
 
       case "ad-request-blocked":
@@ -126,13 +103,11 @@ export async function handleMessage(
         return success()
 
       case "interruption-prevented":
-        await recordLocalInterruption()
-        void recordInterruptionPrevented()
+        await recordInterruptionPrevented()
         return success()
 
       case "playback-recovery":
-        await recordLocalRecovery()
-        void recordPlaybackRecovery()
+        await recordPlaybackRecovery()
         return success()
 
       default:

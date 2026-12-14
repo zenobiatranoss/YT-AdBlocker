@@ -29,8 +29,6 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
     case "get-protection-state":
     case "get-settings":
     case "get-statistics":
-    case "get-engine-status":
-    case "get-engine-stats":
     case "interruption-prevented":
     case "playback-recovery":
     case "ad-request-blocked":

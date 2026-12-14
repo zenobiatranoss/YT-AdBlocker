@@ -4,7 +4,6 @@ import { parseRule } from "../../../extension/src/rules/rule-parser"
 const startListener = vi.fn()
 const removeListener = vi.fn()
 const decide = vi.fn()
-const clear = vi.fn()
 const recordBlockedRequest = vi.fn()
 
 vi.mock(
@@ -24,14 +23,10 @@ vi.mock(
 )
 
 vi.mock(
-  "../../../extension/src/filtering/request-filter",
+  "../../../extension/src/rules/rule-engine",
   () => ({
-    createRequestFilter: vi.fn(() => ({
-      setRules: vi.fn(),
-      addRule: vi.fn(),
-      shouldBlock: vi.fn(),
-      decide,
-      clear
+    createRuleEngine: vi.fn(() => ({
+      decide
     }))
   })
 )
@@ -69,36 +64,6 @@ describe("request manager", () => {
         value: createChromeMock()
       }
     )
-  })
-
-  it("builds request URLs from network rule hosts", async () => {
-    const {
-      getRequestUrls
-    } = await import(
-      "../../../extension/src/background/request-manager"
-    )
-
-    const rules = [
-      parseRule("||ads.example.com^"),
-      parseRule("||cdn.example.net/path"),
-      parseRule("/ads-[0-9]+/"),
-      parseRule("example.com##.ad")
-    ].filter(
-      (rule): rule is NonNullable<typeof rule> =>
-        rule !== null
-    )
-
-    const urls = getRequestUrls(rules)
-
-    expect(urls).toEqual([
-      "*://www.youtube.com/*",
-      "*://youtube.com/*",
-      "*://*.youtube.com/*",
-      "*://ads.example.com/*",
-      "*://*.ads.example.com/*",
-      "*://cdn.example.net/*",
-      "*://*.cdn.example.net/*"
-    ])
   })
 
   it("registers a synchronous blocking listener", async () => {
@@ -196,27 +161,6 @@ describe("request manager", () => {
     )
   })
 
-  it("does not call the asynchronous engine for a request", async () => {
-    const {
-      startRequestFiltering
-    } = await import(
-      "../../../extension/src/background/request-manager"
-    )
-
-    await startRequestFiltering()
-
-    const handler = startListener.mock.calls[0][0]
-
-    handler({
-      url: "https://www.youtube.com/api/stats/ads",
-      method: "POST",
-      type: "xmlhttprequest",
-      initiator: "https://www.youtube.com/watch?v=test"
-    })
-
-    expect(resultOfAnyAsyncEngineCall()).toBe(false)
-  })
-
   it("records the exact rule for cached cancellations", async () => {
     const rule = parseRule("||ads.example.com^")
 
@@ -294,7 +238,28 @@ describe("request manager", () => {
     expect(recordBlockedRequest).not.toHaveBeenCalled()
   })
 
-  it("removes request filtering", async () => {
+  it("uses the Firefox originUrl as the initiator", async () => {
+    const {
+      startRequestFiltering
+    } = await import(
+      "../../../extension/src/background/request-manager"
+    )
+
+    startRequestFiltering()
+
+    startListener.mock.calls[0][0]({
+      url: "https://cdn.example.com/a.js",
+      method: "GET",
+      type: "script",
+      originUrl: "https://www.youtube.com/watch?v=test"
+    })
+
+    expect(decide.mock.calls[0][1]).toMatchObject({
+      initiator: "https://www.youtube.com/watch?v=test"
+    })
+  })
+
+  it("stops cancelling when protection is turned off", async () => {
     const {
       startRequestFiltering,
       stopRequestFiltering
@@ -302,18 +267,17 @@ describe("request manager", () => {
       "../../../extension/src/background/request-manager"
     )
 
-    await startRequestFiltering()
+    startRequestFiltering()
     stopRequestFiltering()
 
-    expect(removeListener).toHaveBeenCalledTimes(1)
-    expect(removeListener).toHaveBeenCalledWith(
-      expect.any(Function)
-    )
+    expect(
+      startListener.mock.calls[0][0]({
+        url: "https://ad.doubleclick.net/x",
+        method: "GET",
+        type: "script"
+      })
+    ).toEqual({})
 
-    expect(clear).toHaveBeenCalledTimes(1)
+    expect(decide).not.toHaveBeenCalled()
   })
 })
-
-function resultOfAnyAsyncEngineCall(): boolean {
-  return false
-}

@@ -55,7 +55,7 @@ function getSite(hostname: string): string {
     "co.in"
   ])
 
-  const suffix = parts.slice(-2).join("")
+  const suffix = parts.slice(-2).join(".")
 
   if (secondLevelSuffixes.has(parts.slice(-2).join("."))) {
     return parts.slice(-3).join(".")
@@ -184,10 +184,15 @@ function matchRegexRule(
   }
 }
 
-function matchPattern(
-  pattern: string,
-  target: string
-): boolean {
+const compiled = new Map<string, RegExp>()
+
+function compile(pattern: string): RegExp {
+  const cached = compiled.get(pattern)
+
+  if (cached) {
+    return cached
+  }
+
   let source = pattern
 
   const startAnchored = source.startsWith("|")
@@ -217,10 +222,21 @@ function matchPattern(
     regexSource += escapeRegex(char)
   }
 
-  return new RegExp(
+  const expression = new RegExp(
     `${startAnchored ? "^" : ""}${regexSource}${endAnchored ? "$" : ""}`,
     "i"
-  ).test(target)
+  )
+
+  compiled.set(pattern, expression)
+
+  return expression
+}
+
+function matchPattern(
+  pattern: string,
+  target: string
+): boolean {
+  return compile(pattern).test(target)
 }
 
 function matchDomainAnchor(
@@ -266,11 +282,16 @@ function matchDomainAnchor(
   const targetPath =
     `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`
 
+  // A path written right after the host must match from the start of the path.
+  if (remainder.startsWith("/")) {
+    return matchPattern(`|${remainder}`, targetPath)
+  }
+
   if (remainder.startsWith("^")) {
     return matchPattern(
-      remainder.slice(1),
+      `|/*${remainder.slice(1)}`,
       targetPath
-    )
+    ) || matchPattern(remainder.slice(1), targetPath)
   }
 
   return matchPattern(

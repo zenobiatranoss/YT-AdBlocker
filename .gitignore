@@ -5,6 +5,3 @@ coverage/
 .DS_Store
 
 extension/src/generated/
-
-engine/yt-adblocker
-engine/yt-adblocker-native

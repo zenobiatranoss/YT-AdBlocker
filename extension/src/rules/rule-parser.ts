@@ -34,7 +34,6 @@ const resourceAliases: Record<string, string> = {
   beacon: "ping",
   webtransport: "webtransport",
   other: "other",
-  popup: "sub_frame",
   frame: "sub_frame"
 }
 
@@ -44,6 +43,7 @@ function parseOptions(value: string) {
   const excludedResourceTypes: string[] = []
 
   let important = false
+  let unsupported = false
   let thirdParty: boolean | null = null
 
   for (const option of value.split(",")) {
@@ -99,10 +99,14 @@ function parseOptions(value: string) {
 
     if (type) {
       resourceTypes.push(type)
+    } else if (normalized !== "match-case") {
+      // Ignoring an option such as $generichide would widen the rule.
+      unsupported = true
     }
   }
 
   return {
+    unsupported,
     domains: [...new Set(domains)],
     important,
     resourceTypes: [...new Set(resourceTypes)],
@@ -133,6 +137,10 @@ function parseNetworkRule(
   }
 
   const parsed = parseOptions(options)
+
+  if (parsed.unsupported) {
+    return null
+  }
 
   return {
     raw: line,

@@ -1,11 +1,5 @@
 export type ProtectionState = "enabled" | "disabled"
 
-export type EngineState =
-  | "unknown"
-  | "checking"
-  | "running"
-  | "unavailable"
-
 export type DetectionSource =
   | "dom"
   | "player"
@@ -79,8 +73,6 @@ export type ExtensionMessage =
   | { type: "update-settings"; settings: Partial<ProtectionSettings> }
   | { type: "get-statistics" }
   | { type: "blocked-request-log" }
-  | { type: "get-engine-status" }
-  | { type: "get-engine-stats" }
   | { type: "detection"; result: DetectionResult }
   | { type: "ad-request-blocked"; details?: string }
   | { type: "player-response-intercepted"; removed?: number; details?: string }

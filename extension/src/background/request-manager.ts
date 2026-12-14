@@ -4,9 +4,9 @@ import { parseRules, type ParsedRule } from "../rules/rule-parser"
 import { youtubeRules } from "../generated/youtube-rules"
 import { generalRules } from "../generated/general-rules"
 import {
-  createRequestFilter,
-  type RequestFilter
-} from "../filtering/request-filter"
+  createRuleEngine,
+  type RuleEngine
+} from "../rules/rule-engine"
 
 const rules = parseRules(
   [...youtubeRules, ...generalRules].join("\n")
@@ -16,8 +16,9 @@ const rules = parseRules(
     rule.type === "exception"
 )
 
-let filter: RequestFilter | null = null
+let filter: RuleEngine | null = null
 let installed = false
+let enabled = true
 
 export type CachedDecision = {
   blocked: boolean
@@ -56,39 +57,14 @@ const requestUrls = [
   "*://*.2mdn.net/*"
 ]
 
-export function getRequestUrls(
-  inputRules: ParsedRule[] = rules
-): string[] {
-  const result = new Set<string>([
-    "*://www.youtube.com/*",
-    "*://youtube.com/*",
-    "*://*.youtube.com/*"
-  ])
+type RequestDetails = chrome.webRequest.OnBeforeRequestDetails & {
+  originUrl?: string
+  documentUrl?: string
+}
 
-  for (const rule of inputRules) {
-    if (
-      rule.type !== "network" ||
-      !rule.pattern.startsWith("||")
-    ) {
-      continue
-    }
-
-    const source = rule.pattern.slice(2)
-    const end = source.search(/[\/^*|]/)
-    const host = source
-      .slice(0, end < 0 ? source.length : end)
-      .replace(/^\*\./, "")
-      .toLowerCase()
-
-    if (!host || host.includes("*")) {
-      continue
-    }
-
-    result.add(`*://${host}/*`)
-    result.add(`*://*.${host}/*`)
-  }
-
-  return [...result]
+// Firefox reports originUrl and documentUrl; Chromium reports initiator.
+function requestOrigin(details: RequestDetails): string {
+  return details.originUrl ?? details.documentUrl ?? details.initiator ?? ""
 }
 
 function cacheKey(
@@ -97,7 +73,7 @@ function cacheKey(
   return [
     details.method,
     details.type,
-    details.initiator ?? "",
+    requestOrigin(details),
     details.url
   ].join("|")
 }
@@ -240,7 +216,7 @@ function shouldCheckRules(
     return true
   }
 
-  const initiator = details.initiator ?? ""
+  const initiator = requestOrigin(details)
 
   return (
     isYouTubeUrl(initiator) ||
@@ -252,7 +228,7 @@ function createMatchContext(
   details: chrome.webRequest.OnBeforeRequestDetails
 ) {
   return {
-    initiator: details.initiator,
+    initiator: requestOrigin(details) || undefined,
     resourceType: details.type,
     method: details.method
   }
@@ -268,12 +244,10 @@ function recordBlocked(
     url: details.url,
     resourceType: details.type,
     method: details.method,
-    initiator: details.initiator ?? "",
+    initiator: requestOrigin(details),
     rule,
     reason
   }
-
-  console.log("[YT-AdBlocker][BLOCKED]", event)
 
   void recordBlockedRequest(event).catch(() => {})
 }
@@ -304,25 +278,6 @@ function localDecision(
     reason: decision.reason,
     exception: decision.exception,
     expiresAt: Date.now() + DECISION_CACHE_TTL
-  }
-
-  if (
-    isAdRelatedUrl(details.url) ||
-    decision.blocked
-  ) {
-    console.log(
-      "[YT-AdBlocker][request]",
-      {
-        url: details.url,
-        type: details.type,
-        method: details.method,
-        initiator: details.initiator ?? "",
-        blocked: decision.blocked,
-        exception: decision.exception,
-        rule,
-        reason: decision.reason
-      }
-    )
   }
 
   return result
@@ -357,6 +312,10 @@ function getBaitScriptRedirect(url: string): string | null {
 function handleRequest(
   details: chrome.webRequest.OnBeforeRequestDetails
 ): chrome.webRequest.BlockingResponse {
+  if (!enabled) {
+    return {}
+  }
+
   const baitRedirect = getBaitScriptRedirect(details.url)
 
   if (baitRedirect) {
@@ -365,7 +324,12 @@ function handleRequest(
     }
   }
 
-  if (!filter || !shouldCheckRules(details)) {
+  // Never cancel a page the user navigates to.
+  if (
+    !filter ||
+    details.type === "main_frame" ||
+    !shouldCheckRules(details)
+  ) {
     return {}
   }
 
@@ -407,25 +371,18 @@ function handleRequest(
   }
 }
 
-export async function startRequestFiltering(): Promise<void> {
-  if (installed) {
-    return
-  }
+export function startRequestFiltering(): void {
+  enabled = true
 
   if (
+    installed ||
     typeof chrome === "undefined" ||
     !chrome.webRequest?.onBeforeRequest
   ) {
     return
   }
 
-  const settings = await getSettings()
-
-  if (!settings.enabled) {
-    return
-  }
-
-  filter = createRequestFilter(rules)
+  filter = createRuleEngine(rules)
 
   chrome.webRequest.onBeforeRequest.addListener(
     handleRequest,
@@ -437,31 +394,13 @@ export async function startRequestFiltering(): Promise<void> {
 
   installed = true
 
-  console.log(
-    "[YT-AdBlocker] request filtering installed",
-    {
-      rules: rules.length,
-      urls: requestUrls.length
-    }
-  )
+  // Registration stays synchronous; the saved switch is applied afterwards.
+  void getSettings().then(settings => {
+    enabled = settings.enabled
+  }).catch(() => {})
 }
 
 export function stopRequestFiltering(): void {
-  if (!installed) {
-    return
-  }
-
-  if (
-    typeof chrome !== "undefined" &&
-    chrome.webRequest?.onBeforeRequest
-  ) {
-    chrome.webRequest.onBeforeRequest.removeListener(
-      handleRequest
-    )
-  }
-
-  filter?.clear()
-  filter = null
+  enabled = false
   decisionCache.clear()
-  installed = false
 }

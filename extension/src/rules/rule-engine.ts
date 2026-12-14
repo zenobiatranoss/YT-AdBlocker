@@ -43,6 +43,41 @@ function ruleHost(rule: ParsedRule): string | null {
   return host || null
 }
 
+const tokenPattern = /[a-z0-9%]{3,}/g
+
+const commonTokens = new Set(["http", "https", "www", "com"])
+
+// A token is usable only when the pattern guarantees it appears whole in a URL.
+function ruleToken(rule: ParsedRule): string | null {
+  if (rule.isRegex) {
+    return null
+  }
+
+  const pattern = rule.pattern.toLowerCase()
+  let best: string | null = null
+
+  for (const match of pattern.matchAll(tokenPattern)) {
+    const before = pattern[match.index - 1]
+    const after = pattern[match.index + match[0].length]
+
+    if (
+      before === undefined ||
+      after === undefined ||
+      before === "*" ||
+      after === "*" ||
+      commonTokens.has(match[0])
+    ) {
+      continue
+    }
+
+    if (!best || match[0].length > best.length) {
+      best = match[0]
+    }
+  }
+
+  return best
+}
+
 function hostnameFromUrl(url: string): string | null {
   try {
     return new URL(url).hostname.toLowerCase()
@@ -68,10 +103,12 @@ export function createRuleEngine(
   let rules: ParsedRule[] = []
   let genericRules: ParsedRule[] = []
   let indexedRules = new Map<string, ParsedRule[]>()
+  let tokenRules = new Map<string, ParsedRule[]>()
 
   function rebuildIndex(): void {
     genericRules = []
     indexedRules = new Map<string, ParsedRule[]>()
+    tokenRules = new Map<string, ParsedRule[]>()
 
     for (const rule of rules) {
       if (rule.type === "cosmetic") {
@@ -81,7 +118,16 @@ export function createRuleEngine(
       const host = ruleHost(rule)
 
       if (!host) {
-        genericRules.push(rule)
+        const token = ruleToken(rule)
+
+        if (!token) {
+          genericRules.push(rule)
+          continue
+        }
+
+        const bucket = tokenRules.get(token) ?? []
+        bucket.push(rule)
+        tokenRules.set(token, bucket)
         continue
       }
 
@@ -134,6 +180,12 @@ export function createRuleEngine(
             candidates.push(rule)
           }
         }
+      }
+    }
+
+    for (const token of new Set(url.toLowerCase().match(tokenPattern))) {
+      for (const rule of tokenRules.get(token) ?? []) {
+        candidates.push(rule)
       }
     }
 
