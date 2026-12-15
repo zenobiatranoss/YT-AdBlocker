@@ -19,6 +19,7 @@ export async function sendMessage(
   return getRuntime().sendMessage(message)
 }
 
+// unwraps the response and throws on failure
 export async function requestData<T>(
   message: ExtensionMessage
 ): Promise<T> {

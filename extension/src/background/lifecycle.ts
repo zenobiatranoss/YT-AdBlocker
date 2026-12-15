@@ -19,6 +19,7 @@ type InstalledEvent = {
   addListener: (listener: (details: InstallDetails) => void | Promise<void>) => void
 }
 
+// chrome may be missing entirely under test
 function hasInstalledEvent(): boolean {
   return (
     typeof chrome !== "undefined" &&
@@ -26,6 +27,7 @@ function hasInstalledEvent(): boolean {
   )
 }
 
+// round-tripping the settings fills in fields that older versions didn't store
 export async function prepareExtension(): Promise<void> {
   const settings = await getSettings()
   await saveSettings(settings)
@@ -35,6 +37,7 @@ export async function prepareExtension(): Promise<void> {
   const storage = chrome.storage.local
   const result = await storage.get("statistics")
 
+  // first install: write zeroed counters
   if (!result.statistics) {
     await storage.set({
       statistics: getDefaultStatistics()

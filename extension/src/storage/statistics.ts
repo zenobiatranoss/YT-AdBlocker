@@ -34,6 +34,7 @@ function getStorage(): StorageArea {
   return chrome.storage.local
 }
 
+// rejects negatives, nan and non-numbers
 function validNumber(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
     return null
@@ -112,6 +113,7 @@ function readBlockedRequests(value: unknown): BlockedRequestEvent[] {
     .slice(-MAX_RECENT_BLOCKED_REQUESTS)
 }
 
+// rebuilds the object from storage, falling back to defaults
 function readStatistics(value: unknown): ProtectionStatistics {
   if (!value || typeof value !== "object") {
     return { ...defaults }
@@ -152,6 +154,7 @@ function readStatistics(value: unknown): ProtectionStatistics {
   }
 }
 
+// new arrays on each call to avoid shared state
 export function getDefaultStatistics(): ProtectionStatistics {
   return {
     ...defaults,
@@ -180,6 +183,7 @@ async function saveStatistics(
   return next
 }
 
+// updates are read-modify-write, so they are serialized to avoid lost counts
 let writeQueue = Promise.resolve()
 
 function enqueue(
@@ -192,6 +196,7 @@ function enqueue(
     return saveStatistics(update(current))
   })
 
+  // a failed update must not stall the queue
   writeQueue = operation.then(
     () => undefined,
     () => undefined

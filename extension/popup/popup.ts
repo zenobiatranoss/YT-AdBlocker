@@ -7,7 +7,7 @@ import type {
 
 const status = document.querySelector("#status")
 const toggle = document.querySelector("#toggle")
-const blocked = document.querySelector("#blocked")
+const warnings = document.querySelector("#warnings")
 const displayed = document.querySelector("#displayed")
 const playerResponses = document.querySelector("#player-responses")
 const placements = document.querySelector("#placements")
@@ -18,6 +18,7 @@ const eventList = document.querySelector("#event-list")
 const statisticsToggle = document.querySelector("#statistics-toggle")
 const statisticsPanel = document.querySelector("#statistics-panel")
 
+// text is only ever set via textcontent, never innerhtml
 function setText(
   element: Element | null,
   value: string
@@ -29,7 +30,7 @@ function setText(
 
 function eventName(event: StatisticsEvent): string {
   const names: Record<StatisticsEvent["type"], string> = {
-    "ad-detected": "Ad detected",
+    "ad-detected": "Blocker warning stopped",
     "request-blocked": "Ad request blocked",
     "player-response": "Player response modified",
     "ad-placement": "Ad placement removed",
@@ -45,6 +46,7 @@ function eventTime(timestamp: number): string {
   return new Date(timestamp).toLocaleTimeString()
 }
 
+// newest first
 function renderEvents(
   events: StatisticsEvent[]
 ): void {
@@ -85,7 +87,7 @@ function renderEvents(
 function renderStatistics(
   statistics: ProtectionStatistics
 ): void {
-  setText(blocked, String(statistics.adRequestsBlocked))
+  setText(warnings, String(statistics.detections))
   setText(displayed, String(statistics.adsDisplayed))
   setText(
     playerResponses,
@@ -113,6 +115,7 @@ function renderStatistics(
   renderEvents(statistics.recentEvents)
 }
 
+// on failure the error message is shown in the status line
 async function refresh(): Promise<void> {
   try {
     const settings =
@@ -129,7 +132,7 @@ async function refresh(): Promise<void> {
 
     setText(
       toggle,
-      settings.enabled ? "OFF" : "ON"
+      settings.enabled ? "Turn off" : "Turn on"
     )
 
     renderStatistics(statistics)

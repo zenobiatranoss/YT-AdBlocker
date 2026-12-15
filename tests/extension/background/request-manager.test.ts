@@ -100,16 +100,16 @@ describe("request manager", () => {
     const handler = startListener.mock.calls[0][0]
 
     const result = handler({
-      url: "https://cdn.example.com/script.js",
+      url: "https://ad.doubleclick.net/script.js",
       method: "GET",
       type: "script",
-      initiator: "https://www.youtube.com/watch?v=test"
+      initiator: "https://example.com/page"
     })
 
     expect(decide).toHaveBeenCalledWith(
-      "https://cdn.example.com/script.js",
+      "https://ad.doubleclick.net/script.js",
       {
-        initiator: "https://www.youtube.com/watch?v=test",
+        initiator: "https://example.com/page",
         resourceType: "script",
         method: "GET"
       }
@@ -139,10 +139,10 @@ describe("request manager", () => {
     const handler = startListener.mock.calls[0][0]
 
     const result = handler({
-      url: "https://ads.example.com/ad.js",
+      url: "https://ad.doubleclick.net/ad.js",
       method: "GET",
       type: "script",
-      initiator: "https://www.youtube.com/watch?v=test"
+      initiator: "https://example.com/page"
     })
 
     expect(result).toEqual({
@@ -151,10 +151,10 @@ describe("request manager", () => {
 
     expect(recordBlockedRequest).toHaveBeenCalledWith(
       expect.objectContaining({
-        url: "https://ads.example.com/ad.js",
+        url: "https://ad.doubleclick.net/ad.js",
         resourceType: "script",
         method: "GET",
-        initiator: "https://www.youtube.com/watch?v=test",
+        initiator: "https://example.com/page",
         rule: "||ads.example.com^",
         reason: "matched-network-rule"
       })
@@ -182,10 +182,10 @@ describe("request manager", () => {
     const handler = startListener.mock.calls[0][0]
 
     const details = {
-      url: "https://ads.example.com/ad.js",
+      url: "https://ad.doubleclick.net/ad.js",
       method: "GET",
       type: "script",
-      initiator: "https://www.youtube.com/watch?v=test"
+      initiator: "https://example.com/page"
     }
 
     expect(handler(details)).toEqual({
@@ -231,14 +231,15 @@ describe("request manager", () => {
         url: "https://ads.example.com/ad.js",
         method: "GET",
         type: "script",
-        initiator: "https://www.youtube.com/watch?v=test"
+        initiator: "https://example.com/page"
       })
     ).toEqual({})
 
     expect(recordBlockedRequest).not.toHaveBeenCalled()
   })
 
-  it("uses the Firefox originUrl as the initiator", async () => {
+  // cancelling these is what gets the extension noticed
+  it("never touches requests made by YouTube pages", async () => {
     const {
       startRequestFiltering
     } = await import(
@@ -247,16 +248,21 @@ describe("request manager", () => {
 
     startRequestFiltering()
 
-    startListener.mock.calls[0][0]({
-      url: "https://cdn.example.com/a.js",
-      method: "GET",
-      type: "script",
-      originUrl: "https://www.youtube.com/watch?v=test"
-    })
+    for (const url of [
+      "https://static.doubleclick.net/instream/ad_status.js",
+      "https://www.youtube.com/api/stats/ads"
+    ]) {
+      expect(
+        startListener.mock.calls[0][0]({
+          url,
+          method: "GET",
+          type: "script",
+          originUrl: "https://www.youtube.com/watch?v=test"
+        })
+      ).toEqual({})
+    }
 
-    expect(decide.mock.calls[0][1]).toMatchObject({
-      initiator: "https://www.youtube.com/watch?v=test"
-    })
+    expect(decide).not.toHaveBeenCalled()
   })
 
   it("stops cancelling when protection is turned off", async () => {

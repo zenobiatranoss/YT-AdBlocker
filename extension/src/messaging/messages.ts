@@ -18,6 +18,7 @@ export type MessageHandler = (
   message: ExtensionMessage
 ) => Promise<MessageResponse>
 
+// validates the type and, where there is one, the payload
 export function isExtensionMessage(value: unknown): value is ExtensionMessage {
   if (!value || typeof value !== "object") {
     return false

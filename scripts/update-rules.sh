@@ -5,6 +5,7 @@ cd "$(dirname "$(dirname "$0")")"
 
 mkdir -p rules/general
 
+# download to a temp file so a failed fetch never clobbers a good list
 fetch() {
     local url="$1"
     local destination="$2"

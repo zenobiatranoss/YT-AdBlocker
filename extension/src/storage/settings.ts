@@ -21,6 +21,7 @@ function getStorage(): StorageArea {
   return chrome.storage.local
 }
 
+// stored data may be partial or from an older version, so check field by field
 function mergeWithDefaults(value: unknown): ProtectionSettings {
   if (!value || typeof value !== "object") {
     return { ...defaults }

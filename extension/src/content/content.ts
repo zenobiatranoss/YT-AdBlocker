@@ -6,6 +6,7 @@ import { dismissEnforcement } from "../youtube/ads/enforcement"
 let enabled = false
 let enforcementTimer: number | null = null
 
+// the background may still be waking up; a lost counter update is acceptable
 function send(message: ExtensionMessage): void {
   void sendMessage(message).catch(() => {})
 }
@@ -15,15 +16,40 @@ const skipper = createAdSkipper({
   onAdSkipped: () => send({ type: "interruption-prevented" })
 })
 
-// The page world script and the stylesheet read these flags synchronously.
+// the page script and stylesheet need the state synchronously,
+// so it goes through localstorage and a root attribute
 function publishState(): void {
+  // no marker is left on the page while protection is on
   try {
-    window.localStorage.setItem("yt-adblocker-off", enabled ? "0" : "1")
+    if (enabled) {
+      window.localStorage.removeItem("__nb_off")
+    } else {
+      window.localStorage.setItem("__nb_off", "1")
+    }
+    // flag name used by older versions
+    window.localStorage.removeItem("yt-adblocker-off")
   } catch {
-    // storage can be blocked by the user
   }
 
-  document.documentElement.toggleAttribute("data-yt-adblocker-off", !enabled)
+  document.documentElement.toggleAttribute("data-nb-off", !enabled)
+}
+
+function reportWarning(): void {
+  send({
+    type: "detection",
+    result: {
+      detected: true,
+      confidence: 100,
+      source: "dom",
+      detectedAt: Date.now()
+    }
+  })
+}
+
+function checkEnforcement(): void {
+  if (dismissEnforcement()) {
+    reportWarning()
+  }
 }
 
 function apply(next: boolean): void {
@@ -32,7 +58,8 @@ function apply(next: boolean): void {
 
   if (enabled) {
     skipper.start()
-    enforcementTimer ??= window.setInterval(() => dismissEnforcement(), 1000)
+    // ??= guards against stacking intervals
+    enforcementTimer ??= window.setInterval(checkEnforcement, 1000)
     return
   }
 
@@ -44,10 +71,18 @@ function apply(next: boolean): void {
   }
 }
 
-window.addEventListener("yt-adblocker-player-response", event => {
+// the page world has no extension apis, so it reports through this event.
+// the name is deliberately meaningless.
+window.addEventListener("__nb_pr", event => {
   if (!enabled) return
 
   const detail = (event as CustomEvent).detail
+
+  // "wall": an attempt to write the blocker error was rejected
+  if (detail?.source === "wall") {
+    reportWarning()
+    return
+  }
 
   send({
     type: "player-response-intercepted",
@@ -65,6 +100,7 @@ chrome.runtime.onMessage.addListener(message => {
   }
 })
 
+// if the background can't answer, default to protected
 void requestData<ProtectionSettings>({ type: "get-settings" })
   .then(settings => apply(settings.enabled))
   .catch(() => apply(true))

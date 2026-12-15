@@ -8,6 +8,7 @@ import {
   type RuleEngine
 } from "../rules/rule-engine"
 
+// parsed once at load. cosmetic rules are handled by the generated stylesheet.
 const rules = parseRules(
   [...youtubeRules, ...generalRules].join("\n")
 ).filter(
@@ -30,9 +31,11 @@ export type CachedDecision = {
 
 const decisionCache = new Map<string, CachedDecision>()
 
+// short ttl, so a stale verdict never lives long
 const DECISION_CACHE_TTL = 3000
 const MAX_CACHE_ENTRIES = 1024
 
+// only youtube, its video servers and known ad hosts are observed
 const requestUrls = [
   "*://www.youtube.com/*",
   "*://youtube.com/*",
@@ -57,12 +60,13 @@ const requestUrls = [
   "*://*.2mdn.net/*"
 ]
 
+// firefox-only fields missing from the chrome typings
 type RequestDetails = chrome.webRequest.OnBeforeRequestDetails & {
   originUrl?: string
   documentUrl?: string
 }
 
-// Firefox reports originUrl and documentUrl; Chromium reports initiator.
+// firefox: originurl / documenturl. chromium: initiator.
 function requestOrigin(details: RequestDetails): string {
   return details.originUrl ?? details.documentUrl ?? details.initiator ?? ""
 }
@@ -78,6 +82,7 @@ function cacheKey(
   ].join("|")
 }
 
+// lru: a hit moves the entry to the end of the map
 function getCachedDecision(
   key: string
 ): CachedDecision | null {
@@ -98,6 +103,7 @@ function getCachedDecision(
   return cached
 }
 
+// a map iterates in insertion order, so the first key is the oldest
 function cacheDecision(
   key: string,
   decision: CachedDecision
@@ -124,6 +130,7 @@ function hostnameFromUrl(url: string): string | null {
   }
 }
 
+// exact host or subdomain, so notyoutube.com doesn't match
 function isYouTubeUrl(url: string): boolean {
   const hostname = hostnameFromUrl(url)
 
@@ -175,6 +182,7 @@ function isKnownAdHost(url: string): boolean {
   )
 }
 
+// first-party ad endpoints
 function isYouTubeAdEndpoint(url: string): boolean {
   try {
     const parsed = new URL(url)
@@ -234,6 +242,7 @@ function createMatchContext(
   }
 }
 
+// not awaited: the request must not wait on storage
 function recordBlocked(
   details: chrome.webRequest.OnBeforeRequestDetails,
   rule: string,
@@ -283,32 +292,7 @@ function localDecision(
   return result
 }
 
-const baitScriptRedirects: Array<{
-  match: (url: string) => boolean
-  redirectUrl: string
-}> = [
-  {
-    match: url =>
-      url.includes("static.doubleclick.net/instream/ad_status.js"),
-    redirectUrl: "data:application/javascript,"
-  },
-  {
-    match: url =>
-      url.includes("googleads.g.doubleclick.net/pagead/id"),
-    redirectUrl: "data:application/javascript,"
-  }
-]
-
-function getBaitScriptRedirect(url: string): string | null {
-  for (const entry of baitScriptRedirects) {
-    if (entry.match(url)) {
-      return entry.redirectUrl
-    }
-  }
-
-  return null
-}
-
+// blocking listener, has to return synchronously
 function handleRequest(
   details: chrome.webRequest.OnBeforeRequestDetails
 ): chrome.webRequest.BlockingResponse {
@@ -316,15 +300,13 @@ function handleRequest(
     return {}
   }
 
-  const baitRedirect = getBaitScriptRedirect(details.url)
-
-  if (baitRedirect) {
-    return {
-      redirectUrl: baitRedirect
-    }
+  // youtube detects cancelled or faked requests coming from its own pages.
+  // ads are stripped from the player data instead, so this traffic is left alone.
+  if (isYouTubeUrl(requestOrigin(details))) {
+    return {}
   }
 
-  // Never cancel a page the user navigates to.
+  // a top-level navigation is never cancelled
   if (
     !filter ||
     details.type === "main_frame" ||
@@ -382,6 +364,7 @@ export function startRequestFiltering(): void {
     return
   }
 
+  // built here so the first request doesn't pay for it
   filter = createRuleEngine(rules)
 
   chrome.webRequest.onBeforeRequest.addListener(
@@ -394,12 +377,13 @@ export function startRequestFiltering(): void {
 
   installed = true
 
-  // Registration stays synchronous; the saved switch is applied afterwards.
+  // apply the saved toggle after registering, without delaying registration
   void getSettings().then(settings => {
     enabled = settings.enabled
   }).catch(() => {})
 }
 
+// the listener stays registered and simply lets everything through
 export function stopRequestFiltering(): void {
   enabled = false
   decisionCache.clear()

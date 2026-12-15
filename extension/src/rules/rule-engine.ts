@@ -47,7 +47,7 @@ const tokenPattern = /[a-z0-9%]{3,}/g
 
 const commonTokens = new Set(["http", "https", "www", "com"])
 
-// A token is usable only when the pattern guarantees it appears whole in a URL.
+// a keyword is only usable if the pattern guarantees it appears whole in a url
 function ruleToken(rule: ParsedRule): string | null {
   if (rule.isRegex) {
     return null
@@ -105,6 +105,8 @@ export function createRuleEngine(
   let indexedRules = new Map<string, ParsedRule[]>()
   let tokenRules = new Map<string, ParsedRule[]>()
 
+  // rules are bucketed by host, then by keyword; the rest are checked every time.
+  // scanning every rule on every request was far too slow.
   function rebuildIndex(): void {
     genericRules = []
     indexedRules = new Map<string, ParsedRule[]>()
@@ -167,6 +169,7 @@ export function createRuleEngine(
     url: string,
     context?: RuleMatchContext
   ): RuleDecision {
+    // only rules that could match this url
     const candidates = [...genericRules]
     const hostname = hostnameFromUrl(url)
 
@@ -209,6 +212,7 @@ export function createRuleEngine(
       }
     }
 
+    // precedence: important block, important exception, exception, block
     const importantMatch =
       matches.find(rule => rule.important) ?? null
 

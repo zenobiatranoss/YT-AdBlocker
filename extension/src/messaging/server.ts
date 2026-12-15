@@ -38,6 +38,7 @@ export function startMessageServer(handler: MessageHandler): void {
         sendResponse(failure(message))
       })
 
+    // keeps the channel open for the async reply
     return true
   })
 }

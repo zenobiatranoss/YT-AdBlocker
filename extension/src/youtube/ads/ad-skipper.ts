@@ -1,3 +1,4 @@
+// fallback for ads that get past pruning: mute, speed up, seek to the end, click skip
 export type AdSkipperEvents = {
   onAdStart?: () => void
   onAdSkipped?: () => void
@@ -12,6 +13,7 @@ export type AdSkipper = {
 const adPlayerSelector =
   ".html5-video-player.ad-showing, .html5-video-player.ad-interrupting"
 
+// several generations of skip button class names
 const skipSelector = [
   ".ytp-skip-ad-button",
   ".ytp-ad-skip-button",
@@ -20,9 +22,12 @@ const skipSelector = [
 ].join(", ")
 
 const FAST_RATE = 16
+// the duration must hold still this long before seeking
 const SETTLE_MS = 300
+// anything longer is assumed not to be an ad
 const MAX_SEEK_SECONDS = 600
 
+// player state to restore after the ad
 type Saved = {
   video: HTMLVideoElement
   muted: boolean
@@ -52,6 +57,7 @@ export function createAdSkipper(events: AdSkipperEvents = {}): AdSkipper {
     const player = document.querySelector(adPlayerSelector)
     const video = (player ?? document).querySelector("video")
 
+    // no ad playing: restore state and remember the content duration
     if (!player || !video) {
       if (saved) {
         restore()
@@ -72,6 +78,7 @@ export function createAdSkipper(events: AdSkipperEvents = {}): AdSkipper {
       return
     }
 
+    // save before modifying
     if (!saved || saved.video !== video) {
       restore()
       saved = { video, muted: video.muted, rate: video.playbackRate }
@@ -82,10 +89,12 @@ export function createAdSkipper(events: AdSkipperEvents = {}): AdSkipper {
 
     video.muted = true
 
+    // reapplied every pass in case the player resets it
     if (video.playbackRate !== FAST_RATE) {
       video.playbackRate = FAST_RATE
     }
 
+    // a paused ad never finishes
     if (video.paused) {
       void video.play()?.catch(() => {})
     }
@@ -98,7 +107,8 @@ export function createAdSkipper(events: AdSkipperEvents = {}): AdSkipper {
       adDurationSince = now
     }
 
-    // Seeking is only safe when this is certainly the ad, not the real video.
+    // seek only when this is clearly the ad and not the real video. jumping to the
+    // end of someone's two hour documentary would be hard to explain.
     if (
       Number.isFinite(duration) &&
       duration > 0 &&
@@ -108,6 +118,7 @@ export function createAdSkipper(events: AdSkipperEvents = {}): AdSkipper {
       now - adDurationSince >= SETTLE_MS &&
       player.querySelector(".ytp-ad-module > *")
     ) {
+      // one seek per ad
       seekedDuration = duration
       video.currentTime = duration
     }
@@ -118,6 +129,7 @@ export function createAdSkipper(events: AdSkipperEvents = {}): AdSkipper {
       return
     }
 
+    // class changes give a fast reaction, the interval is the safety net
     observer = new MutationObserver(inspect)
     observer.observe(document.documentElement, {
       subtree: true,

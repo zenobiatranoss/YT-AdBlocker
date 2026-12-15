@@ -2,6 +2,7 @@
   box-sizing: border-box;
 }
 
+/* popups size to their content, so the width is fixed */
 body {
   margin: 0;
   width: 360px;
@@ -155,6 +156,7 @@ button {
   opacity: .45;
 }
 
+/* scroll instead of growing */
 #event-list {
   max-height: 125px;
   overflow-y: auto;

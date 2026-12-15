@@ -1,26 +1,32 @@
-import { isPlayerDataUrl, pruneAds, renameAdKeys } from "./ad-pruner"
+// runs in the page's javascript world at document_start, ahead of youtube's scripts
+import {
+  guardPlayability,
+  isPlayerDataUrl,
+  pruneAds,
+  renameAdKeys
+} from "./ad-pruner"
 
-// Runs in the page's own JavaScript world before any YouTube script.
 
 function isActive(): boolean {
   try {
-    return window.localStorage.getItem("yt-adblocker-off") !== "1"
+    return window.localStorage.getItem("__nb_off") !== "1"
   } catch {
     return true
   }
 }
 
+// deferred so listeners don't run in the middle of youtube's parsing
 function report(source: string): void {
   queueMicrotask(() => {
     window.dispatchEvent(
-      new CustomEvent("yt-adblocker-player-response", {
+      new CustomEvent("__nb_pr", {
         detail: { source, removed: 1 }
       })
     )
   })
 }
 
-// A Proxy keeps the native name, length and toString output.
+// a proxy preserves name, length and tostring() of the native function
 function wrap<T extends Function>(
   target: T,
   apply: (target: any, self: any, args: any[]) => unknown
@@ -28,10 +34,26 @@ function wrap<T extends Function>(
   return new Proxy(target, { apply })
 }
 
+// true means the write is refused
+function rejectWall(): boolean {
+  if (!isActive()) {
+    return false
+  }
+
+  report("wall")
+  return true
+}
+
 function prune(data: unknown, source: string): void {
-  if (isActive() && pruneAds(data)) {
+  if (!isActive()) {
+    return
+  }
+
+  if (pruneAds(data)) {
     report(source)
   }
+
+  guardPlayability(data, rejectWall)
 }
 
 function rewrite(text: string, source: string): string {
@@ -48,12 +70,14 @@ function rewrite(text: string, source: string): string {
   return result
 }
 
+// json parsed from strings
 JSON.parse = wrap(JSON.parse, (target, self, args) => {
   const result = Reflect.apply(target, self, args)
   prune(result, "json")
   return result
 })
 
+// fetch read as json
 Response.prototype.json = wrap(Response.prototype.json, (target, self, args) =>
   (Reflect.apply(target, self, args) as Promise<any>).then((data: unknown) => {
     prune(data, "fetch")
@@ -61,12 +85,14 @@ Response.prototype.json = wrap(Response.prototype.json, (target, self, args) =>
   })
 )
 
+// fetch read as text, player endpoints only
 Response.prototype.text = wrap(Response.prototype.text, (target, self, args) =>
   (Reflect.apply(target, self, args) as Promise<any>).then((text: string) =>
     isPlayerDataUrl(self.url) ? rewrite(text, "fetch") : text
   )
 )
 
+// xmlhttprequest getters
 for (const name of ["response", "responseText"]) {
   const descriptor = Object.getOwnPropertyDescriptor(
     XMLHttpRequest.prototype,
@@ -96,6 +122,8 @@ for (const name of ["response", "responseText"]) {
   })
 }
 
+// the first video's data is inlined in the html and never crosses the network,
+// so the global is intercepted with an accessor
 let initialPlayerResponse: unknown = (window as any).ytInitialPlayerResponse
 
 prune(initialPlayerResponse, "initial")
@@ -110,7 +138,8 @@ Object.defineProperty(window, "ytInitialPlayerResponse", {
   }
 })
 
-// YouTube stalls playback with a 17 second native timer when ads are missing.
+// youtube delays playback with a native 17 s timer when ads are missing.
+// 17 ms is plenty.
 window.setTimeout = wrap(window.setTimeout, (target, self, args) => {
   if (
     isActive() &&
@@ -124,7 +153,7 @@ window.setTimeout = wrap(window.setTimeout, (target, self, args) => {
   return Reflect.apply(target, self, args)
 })
 
-// Stops scripts from borrowing unpatched functions from a blank iframe.
+// a fresh about:blank iframe would hand scripts unpatched functions
 Node.prototype.appendChild = wrap(
   Node.prototype.appendChild,
   (target, self, args) => {
@@ -139,6 +168,7 @@ Node.prototype.appendChild = wrap(
           frame.Request = window.Request
           frame.JSON.parse = JSON.parse
         }
+      // cross-origin frame, nothing to patch
       } catch {
         return node
       }

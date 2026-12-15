@@ -59,6 +59,7 @@ export type ProtectionStatistics = {
   recentBlockedRequests: BlockedRequestEvent[]
 }
 
+// only "enabled" affects behavior today; the other three are stored but unused
 export type ProtectionSettings = {
   enabled: boolean
   hidePageAds: boolean
@@ -66,6 +67,7 @@ export type ProtectionSettings = {
   collectStatistics: boolean
 }
 
+// all messages exchanged between popup, content script and background
 export type ExtensionMessage =
   | { type: "get-protection-state" }
   | { type: "set-protection-state"; enabled: boolean }

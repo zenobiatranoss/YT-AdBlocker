@@ -24,11 +24,12 @@ await cp("extension/popup/index.html", "dist/extension/popup/index.html");
 await cp("extension/popup/popup.css", "dist/extension/popup/popup.css");
 await cp("extension/assets", "dist/extension/assets", { recursive: true });
 
+// cosmetic rules become a stylesheet that applies only while protection is on
 const cosmetic = await readFile("rules/youtube/cosmetic.rules", "utf8");
 const selectors = cosmetic
   .split(/\r?\n/)
   .filter(line => line.startsWith("youtube.com##"))
-  .map(line => `html:not([data-yt-adblocker-off]) ${line.slice("youtube.com##".length)}`);
+  .map(line => `html:not([data-nb-off]) ${line.slice("youtube.com##".length)}`);
 
 await writeFile(
   "dist/extension/youtube.css",

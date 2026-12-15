@@ -53,6 +53,7 @@ describe("ad skipper", () => {
     expect(onAdSkipped).toHaveBeenCalledTimes(1)
   })
 
+  // the worst possible bug here, hence its own test
   it("never seeks the real video while the ad class lingers", () => {
     const { video, player, module } = setup(300)
     const skipper = createAdSkipper()

@@ -1,4 +1,4 @@
-! YouTube page-level ad elements
+! elements to hide; the build turns these into css
 youtube.com##.ytp-ad-player-overlay
 youtube.com##.ytp-ad-overlay-container
 youtube.com##.ytp-ad-text
@@ -9,3 +9,7 @@ youtube.com##ytd-display-ad-renderer
 youtube.com##ytd-promoted-sparkles-web-renderer
 youtube.com##ytd-in-feed-ad-layout-renderer
 youtube.com##ytd-banner-promo-renderer
+youtube.com###masthead-ad
+youtube.com##ytd-rich-item-renderer:has(ytd-ad-slot-renderer)
+youtube.com##ytd-promoted-video-renderer
+youtube.com##ytm-promoted-sparkles-web-renderer

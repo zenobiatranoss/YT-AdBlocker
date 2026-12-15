@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YT-AdBlocker",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "description": "A dedicated YouTube ad blocking and playback protection extension.",
   "permissions": [
     "storage",

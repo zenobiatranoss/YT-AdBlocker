@@ -14,6 +14,7 @@ function escapeRegex(value: string): string {
   )
 }
 
+// the domain or any subdomain of it
 function domainMatches(
   hostname: string,
   domain: string
@@ -32,6 +33,7 @@ function hostnameFromUrl(url: string): string | null {
   }
 }
 
+// approximates the registrable domain
 function getSite(hostname: string): string {
   const parts = hostname.split(".").filter(Boolean)
 
@@ -39,6 +41,7 @@ function getSite(hostname: string): string {
     return parts.join(".")
   }
 
+  // a partial list, not the full public suffix list
   const secondLevelSuffixes = new Set([
     "co.uk",
     "org.uk",
@@ -64,6 +67,7 @@ function getSite(hostname: string): string {
   return suffix
 }
 
+// null when it can't be determined
 function getThirdParty(
   url: string,
   initiator?: string
@@ -154,6 +158,7 @@ function matchesRequestOptions(
     return false
   }
 
+  // an unknown party never satisfies a party condition
   if (rule.thirdParty !== null) {
     const thirdParty =
       context?.thirdParty ??
@@ -184,6 +189,7 @@ function matchRegexRule(
   }
 }
 
+// compiled patterns are cached
 const compiled = new Map<string, RegExp>()
 
 function compile(pattern: string): RegExp {
@@ -214,6 +220,7 @@ function compile(pattern: string): RegExp {
       continue
     }
 
+    // separator character or end of url
     if (char === "^") {
       regexSource += "(?:[^a-zA-Z0-9._%-]|$)"
       continue
@@ -239,6 +246,7 @@ function matchPattern(
   return compile(pattern).test(target)
 }
 
+// "||host..." rules
 function matchDomainAnchor(
   pattern: string,
   target: string
@@ -282,7 +290,7 @@ function matchDomainAnchor(
   const targetPath =
     `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`
 
-  // A path written right after the host must match from the start of the path.
+  // a path directly after the host is anchored at the start of the path
   if (remainder.startsWith("/")) {
     return matchPattern(`|${remainder}`, targetPath)
   }

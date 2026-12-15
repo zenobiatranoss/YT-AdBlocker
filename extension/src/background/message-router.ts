@@ -21,6 +21,7 @@ import {
   startRequestFiltering,
   stopRequestFiltering
 } from "./request-manager"
+// every path resolves to a response, errors included
 export async function handleMessage(
   message: ExtensionMessage
 ): Promise<MessageResponse> {
@@ -39,12 +40,14 @@ export async function handleMessage(
           enabled: message.enabled
         })
 
+        // keep the network filter in sync with the toggle
         if (settings.enabled) {
           startRequestFiltering()
         } else {
           stopRequestFiltering()
         }
 
+        // notify open youtube tabs so no reload is needed
         if (chrome.tabs?.query && chrome.tabs?.sendMessage) {
           const tabs = await chrome.tabs.query({
             url: [
@@ -58,6 +61,7 @@ export async function handleMessage(
             tabs
               .filter(tab => typeof tab.id === "number")
               .map(tab =>
+                // tabs without a content script reject, which is harmless
                 chrome.tabs.sendMessage(tab.id!, {
                   type: "protection-state-changed",
                   enabled: settings.enabled
@@ -78,11 +82,13 @@ export async function handleMessage(
       case "get-statistics":
         return success(await getStatistics())
 
+      // currently unreachable: isextensionmessage() in messages.ts doesn't accept this type
       case "blocked-request-log": {
         const statistics = await getStatistics()
         return success(statistics.recentBlockedRequests)
       }
 
+      // sent when youtube's blocker warning is intercepted or dismissed
       case "detection":
         await recordDetection(message.result.detectedAt)
         return success()

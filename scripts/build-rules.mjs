@@ -12,6 +12,7 @@ const sources = {
   ]
 }
 
+// output is generated and gitignored
 await mkdir("extension/src/generated", { recursive: true })
 
 for (const [name, files] of Object.entries(sources)) {
@@ -26,7 +27,7 @@ for (const [name, files] of Object.entries(sources)) {
         .split(/\r?\n/)
         .map(line => line.trim())
         .filter(line => line && !line.startsWith("!") && !line.startsWith("["))
-        // Only network rules are used from the general lists.
+        // only network rules are needed from the general lists
         .filter(line => name === "youtube" || !/#[@?$]?#/.test(line))
     )
   ]

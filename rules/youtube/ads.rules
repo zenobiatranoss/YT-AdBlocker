@@ -1,4 +1,4 @@
-! YouTube ad and ad-service network rules
+! network rules. requests made by youtube pages themselves are exempt, see request-manager.
 ||doubleclick.net^
 ||googleadservices.com^
 ||googlesyndication.com^
@@ -15,5 +15,4 @@
 ||youtube.com/pagead/
 ||youtube.com/ad_data
 
-! YouTube third-party ad media
 *_ad_$media,domain=youtube.com,3p

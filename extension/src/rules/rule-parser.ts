@@ -1,3 +1,4 @@
+// parser for the subset of adblock filter syntax the extension supports
 export type RuleType = "network" | "cosmetic" | "exception"
 
 export type ParsedRule = {
@@ -37,6 +38,7 @@ const resourceAliases: Record<string, string> = {
   frame: "sub_frame"
 }
 
+// the part after "$"
 function parseOptions(value: string) {
   const domains: string[] = []
   const resourceTypes: string[] = []
@@ -99,8 +101,9 @@ function parseOptions(value: string) {
 
     if (type) {
       resourceTypes.push(type)
+    // unknown options drop the whole rule. ignoring $generichide once
+    // whitelisted all of youtube.
     } else if (normalized !== "match-case") {
-      // Ignoring an option such as $generichide would widen the rule.
       unsupported = true
     }
   }
@@ -165,6 +168,7 @@ export function parseRule(raw: string): ParsedRule | null {
     return null
   }
 
+  // "#@#" must be checked before "##"
   const cosmeticException = line.indexOf("#@#")
 
   if (cosmeticException >= 0) {
@@ -224,6 +228,7 @@ export function parseRule(raw: string): ParsedRule | null {
     }
   }
 
+  // network exception
   if (line.startsWith("@@")) {
     return parseNetworkRule(line, true)
   }

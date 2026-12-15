@@ -23,6 +23,7 @@ describe("shipped filter lists", () => {
     }
   })
 
+  // regression guard: the public lists must not break playback
   it("does not block what playback needs", () => {
     for (const url of [
       "https://www.youtube.com/watch?v=a",
