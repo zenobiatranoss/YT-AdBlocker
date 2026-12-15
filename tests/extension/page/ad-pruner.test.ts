@@ -84,6 +84,12 @@ describe("ad pruner", () => {
       .toBe('{"no_ads":[],"t":"\\"adSlots\\""}')
   })
 
+  it("leaves a key name inside a longer string alone", () => {
+    const text = '{"note":"the adPlacements and playerAds keys are fine"}'
+
+    expect(renameAdKeys(text)).toBe(text)
+  })
+
   it("only treats YouTube player data URLs as such", () => {
     expect(isPlayerDataUrl("/youtubei/v1/player?key=1")).toBe(true)
     expect(isPlayerDataUrl("https://m.youtube.com/watch?v=1")).toBe(true)

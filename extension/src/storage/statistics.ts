@@ -3,7 +3,9 @@ import type {
   StatisticsEvent,
   BlockedRequestEvent
 } from "../shared/types"
+import { getSettings } from "./settings"
 
+// 30 is enough for the popup list and keeps storage tiny
 const MAX_RECENT_EVENTS = 30
 const MAX_RECENT_BLOCKED_REQUESTS = 30
 
@@ -34,7 +36,6 @@ function getStorage(): StorageArea {
   return chrome.storage.local
 }
 
-// rejects negatives, nan and non-numbers
 function validNumber(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
     return null
@@ -113,7 +114,8 @@ function readBlockedRequests(value: unknown): BlockedRequestEvent[] {
     .slice(-MAX_RECENT_BLOCKED_REQUESTS)
 }
 
-// rebuilds the object from storage, falling back to defaults
+// storage can hold anything (old versions, manual edits), so rebuild field by field
+// instead of trusting it
 function readStatistics(value: unknown): ProtectionStatistics {
   if (!value || typeof value !== "object") {
     return { ...defaults }
@@ -154,7 +156,6 @@ function readStatistics(value: unknown): ProtectionStatistics {
   }
 }
 
-// new arrays on each call to avoid shared state
 export function getDefaultStatistics(): ProtectionStatistics {
   return {
     ...defaults,
@@ -183,20 +184,29 @@ async function saveStatistics(
   return next
 }
 
-// updates are read-modify-write, so they are serialized to avoid lost counts
+// two events at the same moment would both read count=5 and both write 6.
+// chaining them makes it 5 -> 6 -> 7.
 let writeQueue = Promise.resolve()
 
+// `force` is only for reset. everything else respects the collectStatistics switch.
 function enqueue(
   update: (
     current: ProtectionStatistics
-  ) => ProtectionStatistics
+  ) => ProtectionStatistics,
+  force = false
 ): Promise<ProtectionStatistics> {
   const operation = writeQueue.then(async () => {
     const current = await getStatistics()
+
+    // user turned statistics off: skip the write and return what's stored
+    if (!force && !(await getSettings()).collectStatistics) {
+      return current
+    }
+
     return saveStatistics(update(current))
   })
 
-  // a failed update must not stall the queue
+  // without this one failed write rejects the chain and every later update dies
   writeQueue = operation.then(
     () => undefined,
     () => undefined
@@ -339,6 +349,7 @@ export function recordInterruptionPrevented(): Promise<ProtectionStatistics> {
   )
 }
 
+// not sent by anything yet, there's no recovery logic to count
 export function recordPlaybackRecovery(): Promise<ProtectionStatistics> {
   return enqueue(current =>
     addEvent(
@@ -356,6 +367,6 @@ export function recordPlaybackRecovery(): Promise<ProtectionStatistics> {
 }
 
 export function resetStatistics(): Promise<ProtectionStatistics> {
-  return enqueue(() => getDefaultStatistics())
+  return enqueue(() => getDefaultStatistics(), true)
 }
 

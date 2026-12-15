@@ -7,6 +7,7 @@ export type RuleMatchContext = {
   thirdParty?: boolean
 }
 
+// not escaping * and ^ here, they have their own meaning in filters
 function escapeRegex(value: string): string {
   return value.replace(
     /[.+?^${}()|[\]\\]/g,
@@ -14,7 +15,7 @@ function escapeRegex(value: string): string {
   )
 }
 
-// the domain or any subdomain of it
+// "a.example.com" matches "example.com", "badexample.com" doesn't
 function domainMatches(
   hostname: string,
   domain: string
@@ -33,7 +34,8 @@ function hostnameFromUrl(url: string): string | null {
   }
 }
 
-// approximates the registrable domain
+// quick and dirty "main domain": good enough to tell youtube.com from
+// doubleclick.net. a proper public suffix list would be overkill here.
 function getSite(hostname: string): string {
   const parts = hostname.split(".").filter(Boolean)
 
@@ -41,7 +43,6 @@ function getSite(hostname: string): string {
     return parts.join(".")
   }
 
-  // a partial list, not the full public suffix list
   const secondLevelSuffixes = new Set([
     "co.uk",
     "org.uk",
@@ -67,7 +68,6 @@ function getSite(hostname: string): string {
   return suffix
 }
 
-// null when it can't be determined
 function getThirdParty(
   url: string,
   initiator?: string
@@ -86,6 +86,7 @@ function getThirdParty(
   return getSite(targetHost) !== getSite(sourceHost)
 }
 
+// $domain=youtube.com means "only when the page is on youtube", ~ negates
 function matchesDomainContext(
   domains: string[],
   context?: RuleMatchContext
@@ -158,7 +159,6 @@ function matchesRequestOptions(
     return false
   }
 
-  // an unknown party never satisfies a party condition
   if (rule.thirdParty !== null) {
     const thirdParty =
       context?.thirdParty ??
@@ -175,6 +175,7 @@ function matchesRequestOptions(
   return true
 }
 
+// bad regexes exist in public lists, one of them must not crash everything
 function matchRegexRule(
   pattern: string,
   target: string
@@ -189,9 +190,10 @@ function matchRegexRule(
   }
 }
 
-// compiled patterns are cached
 const compiled = new Map<string, RegExp>()
 
+// "||" is handled elsewhere, this one is for plain patterns:
+// `ads*banner^` -> /ads.*banner(?:[^a-z0-9._%-]|$)/i
 function compile(pattern: string): RegExp {
   const cached = compiled.get(pattern)
 
@@ -220,7 +222,6 @@ function compile(pattern: string): RegExp {
       continue
     }
 
-    // separator character or end of url
     if (char === "^") {
       regexSource += "(?:[^a-zA-Z0-9._%-]|$)"
       continue
@@ -246,7 +247,7 @@ function matchPattern(
   return compile(pattern).test(target)
 }
 
-// "||host..." rules
+// "||example.com/ads" = host is example.com (or a subdomain) AND path starts with /ads
 function matchDomainAnchor(
   pattern: string,
   target: string
@@ -290,7 +291,6 @@ function matchDomainAnchor(
   const targetPath =
     `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`
 
-  // a path directly after the host is anchored at the start of the path
   if (remainder.startsWith("/")) {
     return matchPattern(`|${remainder}`, targetPath)
   }

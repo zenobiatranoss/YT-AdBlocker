@@ -19,6 +19,11 @@ describe("messages", () => {
         enabled: true
       })
     ).toBe(true)
+
+    // used to be rejected even though the router handles it
+    expect(
+      isExtensionMessage({ type: "blocked-request-log" })
+    ).toBe(true)
   })
 
   it("rejects invalid messages", () => {

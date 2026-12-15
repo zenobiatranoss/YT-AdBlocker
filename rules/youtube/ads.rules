@@ -1,4 +1,6 @@
-! network rules. requests made by youtube pages themselves are exempt, see request-manager.
+! network rules, compiled into the extension. lines starting with ! are comments.
+! the extension ignores requests that youtube pages make themselves (see request-manager.ts),
+! so these mostly matter for third party ad hosts.
 ||doubleclick.net^
 ||googleadservices.com^
 ||googlesyndication.com^

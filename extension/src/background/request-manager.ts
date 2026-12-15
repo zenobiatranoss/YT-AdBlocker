@@ -8,7 +8,9 @@ import {
   type RuleEngine
 } from "../rules/rule-engine"
 
-// parsed once at load. cosmetic rules are handled by the generated stylesheet.
+// this runs once when the background script loads. only network + exception rules
+// are kept, cosmetic ones are baked into youtube.css by the build.
+// the big lists (easylist etc.) make this the slowest bit of startup, around tens of ms.
 const rules = parseRules(
   [...youtubeRules, ...generalRules].join("\n")
 ).filter(
@@ -31,11 +33,14 @@ export type CachedDecision = {
 
 const decisionCache = new Map<string, CachedDecision>()
 
-// short ttl, so a stale verdict never lives long
+// youtube asks for the same url a lot in a short time (retries, preloads).
+// 3s is long enough to save the work and short enough that a settings change
+// shows up quickly.
 const DECISION_CACHE_TTL = 3000
 const MAX_CACHE_ENTRIES = 1024
 
-// only youtube, its video servers and known ad hosts are observed
+// this is the "pre filter": the browser only wakes our listener for these patterns,
+// so requests to your bank, github, whatever never even reach us.
 const requestUrls = [
   "*://www.youtube.com/*",
   "*://youtube.com/*",
@@ -60,17 +65,21 @@ const requestUrls = [
   "*://*.2mdn.net/*"
 ]
 
-// firefox-only fields missing from the chrome typings
+// firefox gives us originUrl / documentUrl, chromium gives us initiator.
+// the typings only know the chromium one.
 type RequestDetails = chrome.webRequest.OnBeforeRequestDetails & {
   originUrl?: string
   documentUrl?: string
 }
 
-// firefox: originurl / documenturl. chromium: initiator.
+// the page that caused the request, e.g. "https://www.youtube.com/watch?v=abc".
+// empty string when the browser doesn't tell us (some background fetches).
 function requestOrigin(details: RequestDetails): string {
   return details.originUrl ?? details.documentUrl ?? details.initiator ?? ""
 }
 
+// method + type + origin + url. the origin matters: the same url can be fine for
+// one page and blocked for another because of $domain= rules.
 function cacheKey(
   details: chrome.webRequest.OnBeforeRequestDetails
 ): string {
@@ -82,7 +91,8 @@ function cacheKey(
   ].join("|")
 }
 
-// lru: a hit moves the entry to the end of the map
+// delete + set puts the entry at the end of the map, so the map order is
+// "least recently used first" and eviction below is just "drop the first key"
 function getCachedDecision(
   key: string
 ): CachedDecision | null {
@@ -103,7 +113,7 @@ function getCachedDecision(
   return cached
 }
 
-// a map iterates in insertion order, so the first key is the oldest
+// a plain Map keeps insertion order, which is all the lru we need here
 function cacheDecision(
   key: string,
   decision: CachedDecision
@@ -130,7 +140,8 @@ function hostnameFromUrl(url: string): string | null {
   }
 }
 
-// exact host or subdomain, so notyoutube.com doesn't match
+// endsWith(".youtube.com") on purpose: "notyoutube.com" must not match,
+// "music.youtube.com" must.
 function isYouTubeUrl(url: string): boolean {
   const hostname = hostnameFromUrl(url)
 
@@ -158,6 +169,8 @@ function isGoogleVideoUrl(url: string): boolean {
   )
 }
 
+// hard coded on purpose. the rule lists are big and might skip a host, this is
+// the short list of "if you see this, it's an ad" that we always check.
 function isKnownAdHost(url: string): boolean {
   const hostname = hostnameFromUrl(url)
 
@@ -182,7 +195,7 @@ function isKnownAdHost(url: string): boolean {
   )
 }
 
-// first-party ad endpoints
+// these live on youtube.com itself, so a host check alone wouldn't catch them
 function isYouTubeAdEndpoint(url: string): boolean {
   try {
     const parsed = new URL(url)
@@ -213,6 +226,7 @@ function isAdRelatedUrl(url: string): boolean {
   )
 }
 
+// cheap early exit so we don't run the rule engine for unrelated stuff
 function shouldCheckRules(
   details: chrome.webRequest.OnBeforeRequestDetails
 ): boolean {
@@ -232,6 +246,7 @@ function shouldCheckRules(
   )
 }
 
+// `initiator` feeds $domain= and $third-party rules, `resourceType` feeds $script, $image etc.
 function createMatchContext(
   details: chrome.webRequest.OnBeforeRequestDetails
 ) {
@@ -242,7 +257,8 @@ function createMatchContext(
   }
 }
 
-// not awaited: the request must not wait on storage
+// no await: the blocking listener must answer immediately, and a failed stats write
+// isn't worth cancelling anything for
 function recordBlocked(
   details: chrome.webRequest.OnBeforeRequestDetails,
   rule: string,
@@ -261,6 +277,8 @@ function recordBlocked(
   void recordBlockedRequest(event).catch(() => {})
 }
 
+// "local" because an older version asked a native engine. that's gone, but the
+// name stuck and renaming it wasn't worth the diff noise.
 function localDecision(
   details: chrome.webRequest.OnBeforeRequestDetails
 ): CachedDecision {
@@ -292,21 +310,26 @@ function localDecision(
   return result
 }
 
-// blocking listener, has to return synchronously
+// runs for every matching request, so keep it fast. must return a plain object,
+// not a promise, otherwise the request waits (and firefox may time it out).
 function handleRequest(
   details: chrome.webRequest.OnBeforeRequestDetails
 ): chrome.webRequest.BlockingResponse {
+  // protection off: don't even look
   if (!enabled) {
     return {}
   }
 
-  // youtube detects cancelled or faked requests coming from its own pages.
-  // ads are stripped from the player data instead, so this traffic is left alone.
+  // the important one. an earlier version cancelled requests that youtube's own
+  // page made (pagead stuff, ad pings) and that's exactly how youtube noticed us.
+  // now the page's own traffic is untouched and the ads are removed from the
+  // player data instead, see page/ad-pruner.ts.
   if (isYouTubeUrl(requestOrigin(details))) {
     return {}
   }
 
-  // a top-level navigation is never cancelled
+  // main_frame = the user typing a url or clicking a link. blocking that just looks
+  // like the browser is broken, so never.
   if (
     !filter ||
     details.type === "main_frame" ||
@@ -334,6 +357,7 @@ function handleRequest(
     }
   }
 
+  // cache miss, ask the engine and remember the answer (blocked or not)
   const decision = localDecision(details)
 
   cacheDecision(key, decision)
@@ -353,6 +377,7 @@ function handleRequest(
   }
 }
 
+// safe to call more than once: the popup toggle calls it every time you switch on
 export function startRequestFiltering(): void {
   enabled = true
 
@@ -364,7 +389,6 @@ export function startRequestFiltering(): void {
     return
   }
 
-  // built here so the first request doesn't pay for it
   filter = createRuleEngine(rules)
 
   chrome.webRequest.onBeforeRequest.addListener(
@@ -377,13 +401,16 @@ export function startRequestFiltering(): void {
 
   installed = true
 
-  // apply the saved toggle after registering, without delaying registration
+  // we can't await before addListener (see background.ts), so `enabled` starts true
+  // and gets corrected a few ms later. worst case one early request is judged with
+  // the default, which is "on".
   void getSettings().then(settings => {
     enabled = settings.enabled
   }).catch(() => {})
 }
 
-// the listener stays registered and simply lets everything through
+// we don't removeListener, just flip the flag. cheaper, and the listener
+// returning {} for everything is basically free.
 export function stopRequestFiltering(): void {
   enabled = false
   decisionCache.clear()

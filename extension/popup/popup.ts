@@ -1,3 +1,4 @@
+// the popup. plain dom code, no framework, it's a 360px window.
 import { requestData, sendMessage } from "../src/messaging/client"
 import type {
   ProtectionSettings,
@@ -18,7 +19,7 @@ const eventList = document.querySelector("#event-list")
 const statisticsToggle = document.querySelector("#statistics-toggle")
 const statisticsPanel = document.querySelector("#statistics-panel")
 
-// text is only ever set via textcontent, never innerhtml
+// textContent only. building html from strings is how you get xss in an extension popup.
 function setText(
   element: Element | null,
   value: string
@@ -46,7 +47,6 @@ function eventTime(timestamp: number): string {
   return new Date(timestamp).toLocaleTimeString()
 }
 
-// newest first
 function renderEvents(
   events: StatisticsEvent[]
 ): void {
@@ -115,7 +115,8 @@ function renderStatistics(
   renderEvents(statistics.recentEvents)
 }
 
-// on failure the error message is shown in the status line
+// two requests, then one paint. if the background isn't ready the message
+// shows up in the status line instead of an empty popup.
 async function refresh(): Promise<void> {
   try {
     const settings =
@@ -146,6 +147,7 @@ async function refresh(): Promise<void> {
   }
 }
 
+// read the current value again instead of trusting the button text
 toggle?.addEventListener(
   "click",
   async () => {

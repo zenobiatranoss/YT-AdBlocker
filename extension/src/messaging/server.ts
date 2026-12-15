@@ -38,7 +38,8 @@ export function startMessageServer(handler: MessageHandler): void {
         sendResponse(failure(message))
       })
 
-    // keeps the channel open for the async reply
+    // without this the reply channel closes right away and the sender gets undefined.
+    // easy to forget and annoying to debug.
     return true
   })
 }

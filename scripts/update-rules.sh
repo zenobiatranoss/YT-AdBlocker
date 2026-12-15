@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
+# bail on the first error or unset variable, a half updated rules folder is worse than none
 set -euo pipefail
 
 cd "$(dirname "$(dirname "$0")")"
 
 mkdir -p rules/general
 
-# download to a temp file so a failed fetch never clobbers a good list
+# download to a .tmp file and only move it over the real one when it worked,
+# so a dropped connection can't leave you with an empty easylist
 fetch() {
     local url="$1"
     local destination="$2"
@@ -20,6 +22,7 @@ fetch() {
         "$url" \
         -o "$temporary"
 
+    # curl can "succeed" with an empty body (captive portals do that). treat as failure.
     if [ ! -s "$temporary" ]; then
         rm -f "$temporary"
         echo "Failed to download $destination" >&2
@@ -41,4 +44,5 @@ fetch \
     "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1" \
     "rules/general/peter-lowe.rules"
 
+# regenerate the typescript from the new lists
 npm run build

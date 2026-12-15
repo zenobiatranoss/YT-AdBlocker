@@ -1,4 +1,8 @@
-// parser for the subset of adblock filter syntax the extension supports
+// we support the common part of adblock syntax:
+//   ||example.com^$script,third-party   network rule
+//   @@||example.com^                    exception (allow)
+//   example.com##.banner                hide an element
+// anything fancier gets skipped on purpose, see parseOptions.
 export type RuleType = "network" | "cosmetic" | "exception"
 
 export type ParsedRule = {
@@ -14,6 +18,7 @@ export type ParsedRule = {
   thirdParty: boolean | null
 }
 
+// the lists say "subdocument", the browser says "sub_frame". map between them.
 const resourceAliases: Record<string, string> = {
   script: "script",
   image: "image",
@@ -38,7 +43,7 @@ const resourceAliases: Record<string, string> = {
   frame: "sub_frame"
 }
 
-// the part after "$"
+// "script,third-party,domain=a.com|~b.com" -> { resourceTypes: [script], thirdParty: true, domains: [...] }
 function parseOptions(value: string) {
   const domains: string[] = []
   const resourceTypes: string[] = []
@@ -101,8 +106,9 @@ function parseOptions(value: string) {
 
     if (type) {
       resourceTypes.push(type)
-    // unknown options drop the whole rule. ignoring $generichide once
-    // whitelisted all of youtube.
+    // this one cost us. early on unknown options were ignored, so a rule like
+    // `@@||youtube.com^$generichide` (meant for hiding only) became a blanket
+    // "allow everything on youtube". now an option we don't understand drops the rule.
     } else if (normalized !== "match-case") {
       unsupported = true
     }
@@ -150,6 +156,7 @@ function parseNetworkRule(
     type: exception ? "exception" : "network",
     pattern,
     domains: parsed.domains,
+    // /ads?\d+/ style, a pattern wrapped in slashes
     isRegex:
       pattern.startsWith("/") &&
       pattern.endsWith("/") &&
@@ -168,7 +175,7 @@ export function parseRule(raw: string): ParsedRule | null {
     return null
   }
 
-  // "#@#" must be checked before "##"
+  // "#@#" first, because "##" would match inside it
   const cosmeticException = line.indexOf("#@#")
 
   if (cosmeticException >= 0) {
@@ -228,7 +235,6 @@ export function parseRule(raw: string): ParsedRule | null {
     }
   }
 
-  // network exception
   if (line.startsWith("@@")) {
     return parseNetworkRule(line, true)
   }
@@ -236,6 +242,7 @@ export function parseRule(raw: string): ParsedRule | null {
   return parseNetworkRule(line, false)
 }
 
+// \r?\n because the lists come with windows line endings sometimes
 export function parseRules(input: string): ParsedRule[] {
   return input
     .split(/\r?\n/)

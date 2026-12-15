@@ -193,6 +193,16 @@ describe("statistics", () => {
     })
   })
 
+  it("counts nothing when statistics are switched off", async () => {
+    data.settings = { collectStatistics: false }
+
+    await recordDetection()
+
+    expect((await getStatistics()).detections).toBe(0)
+
+    await resetStatistics()
+  })
+
   it("resets all statistics", async () => {
     await recordDetection(100)
     await recordInterruptionPrevented()

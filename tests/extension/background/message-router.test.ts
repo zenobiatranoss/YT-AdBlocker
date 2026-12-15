@@ -137,3 +137,11 @@ describe("message router", () => {
     }
   })
 })
+
+describe("message router log", () => {
+  it("returns the blocked request log", async () => {
+    const response = await handleMessage({ type: "blocked-request-log" })
+
+    expect(response).toEqual({ ok: true, data: [] })
+  })
+})

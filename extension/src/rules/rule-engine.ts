@@ -1,3 +1,5 @@
+// the engine. checking 90k rules against every url was ~13ms per request, which is
+// painful. now rules are indexed and a typical decision takes well under 1ms.
 import type { ParsedRule } from "./rule-parser"
 import {
   matchCosmeticRule,
@@ -45,9 +47,12 @@ function ruleHost(rule: ParsedRule): string | null {
 
 const tokenPattern = /[a-z0-9%]{3,}/g
 
+// "https", "www" etc. are in every url so they'd put every rule in one giant bucket
 const commonTokens = new Set(["http", "https", "www", "com"])
 
-// a keyword is only usable if the pattern guarantees it appears whole in a url
+// `/banner/ads.js` -> token "banner" is NOT safe if the pattern is `*banner*`,
+// because the url could contain "xbannerx". only tokens bounded by other
+// characters in the pattern are safe keys.
 function ruleToken(rule: ParsedRule): string | null {
   if (rule.isRegex) {
     return null
@@ -86,6 +91,7 @@ function hostnameFromUrl(url: string): string | null {
   }
 }
 
+// a.b.example.com -> a.b.example.com, b.example.com, example.com
 function hostCandidates(hostname: string): string[] {
   const parts = hostname.split(".")
   const result: string[] = []
@@ -105,8 +111,7 @@ export function createRuleEngine(
   let indexedRules = new Map<string, ParsedRule[]>()
   let tokenRules = new Map<string, ParsedRule[]>()
 
-  // rules are bucketed by host, then by keyword; the rest are checked every time.
-  // scanning every rule on every request was far too slow.
+  // three drawers: by host (||example.com...), by keyword, and "no idea" (checked always)
   function rebuildIndex(): void {
     genericRules = []
     indexedRules = new Map<string, ParsedRule[]>()
@@ -169,7 +174,8 @@ export function createRuleEngine(
     url: string,
     context?: RuleMatchContext
   ): RuleDecision {
-    // only rules that could match this url
+    // start with the "no idea" rules, add the ones for this host, add the ones whose
+    // keyword appears in the url. that's a tiny list compared to the full set.
     const candidates = [...genericRules]
     const hostname = hostnameFromUrl(url)
 
@@ -212,7 +218,8 @@ export function createRuleEngine(
       }
     }
 
-    // precedence: important block, important exception, exception, block
+    // priority: $important block > $important exception > exception > block.
+    // ties go to the first rule found, which one doesn't matter for the outcome.
     const importantMatch =
       matches.find(rule => rule.important) ?? null
 

@@ -21,7 +21,9 @@ function getStorage(): StorageArea {
   return chrome.storage.local
 }
 
-// stored data may be partial or from an older version, so check field by field
+// example: an old install stored { enabled: false } only. result: enabled false,
+// everything else default (true). a corrupted value like { enabled: "yes" } is
+// ignored and falls back to the default too.
 function mergeWithDefaults(value: unknown): ProtectionSettings {
   if (!value || typeof value !== "object") {
     return { ...defaults }

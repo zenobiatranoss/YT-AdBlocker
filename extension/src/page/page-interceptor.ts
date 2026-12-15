@@ -1,4 +1,7 @@
-// runs in the page's javascript world at document_start, ahead of youtube's scripts
+// this file is injected into the page itself (world: MAIN) at document_start, so it
+// runs before youtube's code. it can't use any extension api. what it can do is
+// replace the functions youtube uses to receive data.
+// bundled by esbuild into one iife, so the top level code is fine.
 import {
   guardPlayability,
   isPlayerDataUrl,
@@ -7,6 +10,8 @@ import {
 } from "./ad-pruner"
 
 
+// reads the flag content.ts writes. no flag = on, which also covers the first
+// few ms before the content script has run.
 function isActive(): boolean {
   try {
     return window.localStorage.getItem("__nb_off") !== "1"
@@ -15,7 +20,17 @@ function isActive(): boolean {
   }
 }
 
-// deferred so listeners don't run in the middle of youtube's parsing
+// same idea for the playback protection switch (hidden by default = on)
+function guardActive(): boolean {
+  try {
+    return window.localStorage.getItem("__nb_np") !== "1"
+  } catch {
+    return true
+  }
+}
+
+// dispatched in a microtask so the event handler never runs in the middle of
+// youtube's own JSON.parse call
 function report(source: string): void {
   queueMicrotask(() => {
     window.dispatchEvent(
@@ -26,7 +41,8 @@ function report(source: string): void {
   })
 }
 
-// a proxy preserves name, length and tostring() of the native function
+// a proxy instead of a plain wrapper so `fn.toString()` still says "[native code]"
+// and `fn.name` / `fn.length` still match. some scripts check exactly that.
 function wrap<T extends Function>(
   target: T,
   apply: (target: any, self: any, args: any[]) => unknown
@@ -34,9 +50,9 @@ function wrap<T extends Function>(
   return new Proxy(target, { apply })
 }
 
-// true means the write is refused
+// the callback for pin(): true = refuse the write
 function rejectWall(): boolean {
-  if (!isActive()) {
+  if (!isActive() || !guardActive()) {
     return false
   }
 
@@ -44,6 +60,7 @@ function rejectWall(): boolean {
   return true
 }
 
+// every hook funnels into this: remove ads, then guard the status
 function prune(data: unknown, source: string): void {
   if (!isActive()) {
     return
@@ -53,9 +70,12 @@ function prune(data: unknown, source: string): void {
     report(source)
   }
 
-  guardPlayability(data, rejectWall)
+  if (guardActive()) {
+    guardPlayability(data, rejectWall)
+  }
 }
 
+// same for hooks that only see raw text
 function rewrite(text: string, source: string): string {
   if (!isActive()) {
     return text
@@ -70,14 +90,14 @@ function rewrite(text: string, source: string): string {
   return result
 }
 
-// json parsed from strings
+// hook 1: youtube parses most player data with JSON.parse(text)
 JSON.parse = wrap(JSON.parse, (target, self, args) => {
   const result = Reflect.apply(target, self, args)
   prune(result, "json")
   return result
 })
 
-// fetch read as json
+// hook 2: fetch(...).then(r => r.json())
 Response.prototype.json = wrap(Response.prototype.json, (target, self, args) =>
   (Reflect.apply(target, self, args) as Promise<any>).then((data: unknown) => {
     prune(data, "fetch")
@@ -85,14 +105,16 @@ Response.prototype.json = wrap(Response.prototype.json, (target, self, args) =>
   })
 )
 
-// fetch read as text, player endpoints only
+// hook 3: fetch(...).then(r => r.text()). self.url filter keeps this to player endpoints,
+// we don't want to rewrite random text responses.
 Response.prototype.text = wrap(Response.prototype.text, (target, self, args) =>
   (Reflect.apply(target, self, args) as Promise<any>).then((text: string) =>
     isPlayerDataUrl(self.url) ? rewrite(text, "fetch") : text
   )
 )
 
-// xmlhttprequest getters
+// hook 4: XMLHttpRequest. response and responseText are getters on the prototype, so
+// we wrap the getter. responseURL tells us which request it was.
 for (const name of ["response", "responseText"]) {
   const descriptor = Object.getOwnPropertyDescriptor(
     XMLHttpRequest.prototype,
@@ -108,10 +130,12 @@ for (const name of ["response", "responseText"]) {
     get: wrap(descriptor.get, (target, self, args) => {
       const value = Reflect.apply(target, self, args)
 
+      // not player data, hands off
       if (!isPlayerDataUrl(self.responseURL)) {
         return value
       }
 
+      // responseType "" or "text" gives a string, "json" gives an object
       if (typeof value === "string") {
         return rewrite(value, "xhr")
       }
@@ -122,8 +146,9 @@ for (const name of ["response", "responseText"]) {
   })
 }
 
-// the first video's data is inlined in the html and never crosses the network,
-// so the global is intercepted with an accessor
+// hook 5: the first video on a page load is written straight into the html as
+// `var ytInitialPlayerResponse = {...}`. no request, so none of the hooks above
+// see it. we define the global ourselves with a setter that prunes on assignment.
 let initialPlayerResponse: unknown = (window as any).ytInitialPlayerResponse
 
 prune(initialPlayerResponse, "initial")
@@ -138,8 +163,10 @@ Object.defineProperty(window, "ytInitialPlayerResponse", {
   }
 })
 
-// youtube delays playback with a native 17 s timer when ads are missing.
-// 17 ms is plenty.
+// hook 6: when an ad is expected but never shows, youtube waits 17 s (native timer)
+// before giving up and playing the video. that's the "stuck on a black screen"
+// thing. 17 ms makes the wait disappear. only native callbacks with exactly 17000
+// are touched, normal page timers are safe.
 window.setTimeout = wrap(window.setTimeout, (target, self, args) => {
   if (
     isActive() &&
@@ -153,7 +180,9 @@ window.setTimeout = wrap(window.setTimeout, (target, self, args) => {
   return Reflect.apply(target, self, args)
 })
 
-// a fresh about:blank iframe would hand scripts unpatched functions
+// hook 7: some youtube code creates a blank iframe and steals fetch / JSON.parse from
+// inside it to get the original, unhooked versions. we copy our patched versions
+// into every about:blank iframe so that trick returns our hooks.
 Node.prototype.appendChild = wrap(
   Node.prototype.appendChild,
   (target, self, args) => {
@@ -168,7 +197,7 @@ Node.prototype.appendChild = wrap(
           frame.Request = window.Request
           frame.JSON.parse = JSON.parse
         }
-      // cross-origin frame, nothing to patch
+      // cross-origin iframe, can't touch it. nothing to do.
       } catch {
         return node
       }

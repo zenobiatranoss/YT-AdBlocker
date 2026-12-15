@@ -1,4 +1,5 @@
-! elements to hide; the build turns these into css
+! elements to hide. the build turns each line into a css selector, e.g.
+! youtube.com##.ytp-ad-text  ->  html:not([data-nb-off]) .ytp-ad-text { display: none }
 youtube.com##.ytp-ad-player-overlay
 youtube.com##.ytp-ad-overlay-container
 youtube.com##.ytp-ad-text

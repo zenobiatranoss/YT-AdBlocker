@@ -21,7 +21,37 @@ import {
   startRequestFiltering,
   stopRequestFiltering
 } from "./request-manager"
-// every path resolves to a response, errors included
+
+// tell every open youtube tab that something changed, so the user doesn't have to
+// refresh. the tab then re-reads the settings itself, see reload() in content.ts
+async function notifyTabs(enabled: boolean): Promise<void> {
+  if (!chrome.tabs?.query || !chrome.tabs?.sendMessage) {
+    return
+  }
+
+  const tabs = await chrome.tabs.query({
+    url: [
+      "*://www.youtube.com/*",
+      "*://youtube.com/*",
+      "*://*.youtube.com/*"
+    ]
+  })
+
+  await Promise.all(
+    tabs
+      .filter(tab => typeof tab.id === "number")
+      // a tab that was opened before the extension loaded has no listener and the
+      // promise rejects. that's normal, just swallow it.
+      .map(tab =>
+        chrome.tabs.sendMessage(tab.id!, {
+          type: "protection-state-changed",
+          enabled
+        }).catch(() => {})
+      )
+  )
+}
+
+// one big switch. every branch must return a response, the popup waits for it.
 export async function handleMessage(
   message: ExtensionMessage
 ): Promise<MessageResponse> {
@@ -35,40 +65,20 @@ export async function handleMessage(
         })
       }
 
+      // update storage first, then flip the network filter, then tell the tabs. in that
+      // order, so a tab that re-reads settings never sees the old value.
       case "set-protection-state": {
         const settings = await updateSettings({
           enabled: message.enabled
         })
 
-        // keep the network filter in sync with the toggle
         if (settings.enabled) {
           startRequestFiltering()
         } else {
           stopRequestFiltering()
         }
 
-        // notify open youtube tabs so no reload is needed
-        if (chrome.tabs?.query && chrome.tabs?.sendMessage) {
-          const tabs = await chrome.tabs.query({
-            url: [
-              "*://www.youtube.com/*",
-              "*://youtube.com/*",
-              "*://*.youtube.com/*"
-            ]
-          })
-
-          await Promise.all(
-            tabs
-              .filter(tab => typeof tab.id === "number")
-              .map(tab =>
-                // tabs without a content script reject, which is harmless
-                chrome.tabs.sendMessage(tab.id!, {
-                  type: "protection-state-changed",
-                  enabled: settings.enabled
-                }).catch(() => {})
-              )
-          )
-        }
+        await notifyTabs(settings.enabled)
 
         return success(settings)
       }
@@ -76,23 +86,33 @@ export async function handleMessage(
       case "get-settings":
         return success(await getSettings())
 
-      case "update-settings":
-        return success(await updateSettings(message.settings))
+      // the popup doesn't use this yet but hidePageAds / protectPlayback only matter
+      // inside tabs, so they need the same ping as the main toggle
+      case "update-settings": {
+        const settings = await updateSettings(message.settings)
+
+        await notifyTabs(settings.enabled)
+
+        return success(settings)
+      }
 
       case "get-statistics":
         return success(await getStatistics())
 
-      // currently unreachable: isextensionmessage() in messages.ts doesn't accept this type
+      // the guard in messages.ts used to reject this type, so this branch was dead code.
+      // it's reachable now, the popup just doesn't ask for it yet.
       case "blocked-request-log": {
         const statistics = await getStatistics()
         return success(statistics.recentBlockedRequests)
       }
 
-      // sent when youtube's blocker warning is intercepted or dismissed
+      // the content script sends this when youtube's "ad blockers not allowed" thing
+      // showed up or got stopped. shows as "Warnings" in the popup.
       case "detection":
         await recordDetection(message.result.detectedAt)
         return success()
 
+      // the rest is just counters for the popup
       case "ad-request-blocked":
         await recordAdRequestBlocked(message.details)
         return success()
@@ -119,6 +139,7 @@ export async function handleMessage(
       default:
         return failure("Unsupported extension message")
     }
+  // never let an exception escape, the sender would wait forever for a reply
   } catch (error) {
     return failure(
       error instanceof Error ? error.message : "Unknown error"

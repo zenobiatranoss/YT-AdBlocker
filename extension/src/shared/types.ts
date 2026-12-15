@@ -13,6 +13,7 @@ export type DetectionResult = {
   detectedAt: number
 }
 
+// not used by anything right now, kept for future playback checks
 export type PlaybackSnapshot = {
   videoId: string | null
   currentTime: number
@@ -23,6 +24,7 @@ export type PlaybackSnapshot = {
   capturedAt: number
 }
 
+// what one row in the popup's "Recent events" looks like
 export type StatisticsEvent = {
   type:
     | "ad-detected"
@@ -45,6 +47,8 @@ export type BlockedRequestEvent = {
   rule: string
 }
 
+// the counters. note adPlacementsRemoved counts *batches* with ads removed, not
+// individual ads, because that's what we can observe cheaply.
 export type ProtectionStatistics = {
   detections: number
   interruptionsPrevented: number
@@ -59,7 +63,6 @@ export type ProtectionStatistics = {
   recentBlockedRequests: BlockedRequestEvent[]
 }
 
-// only "enabled" affects behavior today; the other three are stored but unused
 export type ProtectionSettings = {
   enabled: boolean
   hidePageAds: boolean
@@ -67,7 +70,6 @@ export type ProtectionSettings = {
   collectStatistics: boolean
 }
 
-// all messages exchanged between popup, content script and background
 export type ExtensionMessage =
   | { type: "get-protection-state" }
   | { type: "set-protection-state"; enabled: boolean }

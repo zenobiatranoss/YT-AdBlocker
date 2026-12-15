@@ -18,7 +18,7 @@ export type MessageHandler = (
   message: ExtensionMessage
 ) => Promise<MessageResponse>
 
-// validates the type and, where there is one, the payload
+// anything can send us a message, so check the shape. unknown type = rejected.
 export function isExtensionMessage(value: unknown): value is ExtensionMessage {
   if (!value || typeof value !== "object") {
     return false
@@ -27,9 +27,11 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
   const message = value as Record<string, unknown>
 
   switch (message.type) {
+    // messages with no payload
     case "get-protection-state":
     case "get-settings":
     case "get-statistics":
+    case "blocked-request-log":
     case "interruption-prevented":
     case "playback-recovery":
     case "ad-request-blocked":
@@ -37,6 +39,7 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
     case "ad-displayed":
       return true
 
+    // messages where a field matters
     case "protection-state-changed":
       return typeof message.enabled === "boolean"
 
